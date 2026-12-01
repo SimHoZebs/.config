@@ -8,7 +8,8 @@ Inspect for local cost only. Do not report generic practice without a concrete f
 
 Assess test value separately from production-code correctness.
 
-- Identify each changed test's intended behavior and supporting contract.
+- Identify each in-scope test's intended behavior and supporting contract.
+  In a diff review that means the changed tests; in an audit, every test in the area.
   Use requirements, public APIs, schemas, consumers, or platform behavior.
   Current implementation values alone do not establish a contract.
 - Name a plausible regression the test detects and a valid refactor it permits.
@@ -19,6 +20,9 @@ Assess test value separately from production-code correctness.
 - Test layout outcomes in a browser: usable controls, containment, overlap,
   focus, and interaction. JSDOM class checks do not prove rendered behavior.
 - Check for duplicate coverage and assertions that merely confirm fixture setup.
+- Check that tests reach the production entry point rather than a test-only
+  pipeline, and that no fixture literal (ID, name, amount) is relied on by
+  non-test code.
 - Report the test-contract assessment explicitly. Passing runs and test counts
   do not establish test quality.
 

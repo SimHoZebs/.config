@@ -35,7 +35,7 @@ change required.
 
 Read every Markdown file in the shared reference directory before assessing a new
 change. Apply their checks yourself in this session. Read the files directly;
-do not invoke the `parallel-optimization-audit` skill or launch its parallel workflow.
+do not invoke the `codebase-audit` skill or launch its parallel workflow.
 The shared reference directory is:
 `~/.config/opencode/prompt-references/code-audit/`.
 
