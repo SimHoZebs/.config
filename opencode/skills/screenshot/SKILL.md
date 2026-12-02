@@ -51,6 +51,6 @@ Same output dir (`~/tmp-shots/`) and same-reply embed rule. Needs `ffmpeg` on `P
 ## Output and Embed
 
 - Save to `~/tmp-shots/` only. Never write to `/tmp/opencode`. Never commit shots.
-- Embed each shot in the same reply with one markdown line using the absolute path: `![label](/home/simho/tmp-shots/<name>.png)`. Never use `file://` URLs or relative paths.
+- Embed each shot in the same reply with one markdown line using the absolute path: `![label](/home/USER/tmp-shots/<name>.png)` (replace `USER` with your username). Never use `file://` URLs or relative paths.
 - After capture, always `read` the PNG and judge overlap, overflow, and cut text yourself before you report.
 - `console`, `errors`, and `network requests` cover console/network/audit checks without extra harnesses.
