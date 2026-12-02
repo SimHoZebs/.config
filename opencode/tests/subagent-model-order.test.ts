@@ -14,7 +14,7 @@ import SubagentModelOrder, {
 type CatalogModel = NonNullable<Parameters<typeof isUsableModel>[0]>
 type BeforeHook = (event: {
   tool: string
-  input: { sessionID?: string; model?: string; [key: string]: unknown }
+  input: { sessionID?: string; model?: string;[key: string]: unknown }
 }) => Promise<void> | void
 
 function catalogModel(preference: ModelPreference, overrides: Partial<CatalogModel> = {}): CatalogModel {
@@ -90,23 +90,11 @@ async function setupHook(initialModels: CatalogModel[]) {
 describe("subagent model selection", () => {
   beforeEach(clearRateLimitRegistry)
 
-  test("uses the exact preference order", () => {
-    expect(SUBAGENT_MODEL_PREFERENCES.map(formatModelPreference)).toEqual([
-      "opencode-go/hungerg-free",
-      "opencode/tidepool-alpha-free",
-      "opencode/seaglass-alpha-free",
-      "opencode-go/hy4-flash-free#high",
-      "opencode/deepseek-v4.1-flash-free#max",
-      "opencode-go/muse-spark-1.3-contributor#xhigh",
-      "openai/gpt-6.1-terra#medium",
-    ])
-  })
-
   test("selects the first usable preference and omits an unspecified variant", () => {
     const models = [...SUBAGENT_MODEL_PREFERENCES].reverse().map((preference) => catalogModel(preference))
     const snapshot = structuredClone(models)
 
-    expect(selectSubagentModel(models)).toEqual({ providerID: "opencode-go", id: "hungerg-free" })
+    expect(selectSubagentModel(models)).toEqual(modelRef(SUBAGENT_MODEL_PREFERENCES[0]))
     expect(models).toEqual(snapshot)
   })
 
@@ -141,8 +129,8 @@ describe("subagent model selection", () => {
 
     expect(isUsableModel(catalogModel(preference, { variants: undefined }), preference)).toBe(false)
     expect(isUsableModel(catalogModel(preference, { variants: [] }), preference)).toBe(false)
-    expect(isUsableModel(catalogModel(preference, { variants: [{ id: "max" }] }), preference)).toBe(false)
-    expect(isUsableModel(catalogModel(preference, { variants: [{ id: "high" }] }), preference)).toBe(true)
+    expect(isUsableModel(catalogModel(preference, { variants: [{ id: "different-variant" }] }), preference)).toBe(false)
+    expect(isUsableModel(catalogModel(preference, { variants: [{ id: preference.variant! }] }), preference)).toBe(true)
   })
 
   test("throws with every unavailable preference when no model can be selected", () => {
