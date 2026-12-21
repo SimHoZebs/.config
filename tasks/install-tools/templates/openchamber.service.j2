@@ -1,0 +1,31 @@
+[Unit]
+Description=OpenChamber web server
+Wants=opencode.service openchamber-update.service
+After=opencode.service openchamber-update.service
+
+[Service]
+Type=simple
+{% if openchamber_network_exposed | bool %}
+EnvironmentFile={{ ansible_facts['user_dir'] }}/.config/openchamber/startup.env
+{% else %}
+EnvironmentFile=-{{ ansible_facts['user_dir'] }}/.config/openchamber/startup.env
+{% endif %}
+Environment=HOME={{ ansible_facts['user_dir'] }}
+Environment=PNPM_HOME={{ pnpm_home }}
+Environment=PATH={{ pnpm_service_path }}
+# OPENCODE_BINARY lets OpenChamber attach to (or start) the shared OpenCode
+# service when useGlobalOpenCodeService is enabled in its settings. Do not set
+# OPENCODE_SKIP_START, OPENCODE_HOST, OPENCODE_PORT, or OPENCHAMBER_OPENCODE_PORT:
+# any of them makes OpenChamber skip shared-service discovery.
+Environment=OPENCODE_BINARY={{ pnpm_global_bin }}/opencode
+UnsetEnvironment=NODE_PATH
+ExecStart="{{ pnpm_global_bin }}/openchamber" serve --foreground --port {{ openchamber_service_port }} --host {{ openchamber_service_host }}
+WorkingDirectory={{ ansible_facts['user_dir'] }}
+Restart=always
+RestartSec=5
+# A graceful shutdown on SIGTERM exits 143; a stop is not a failure.
+SuccessExitStatus=143
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

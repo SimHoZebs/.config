@@ -1,0 +1,134 @@
+---
+# Systemd user units update both tools to latest and then start them whenever
+# the user manager starts (at boot, with linger enabled). The units are only
+# enabled here: starting or restarting them from the playbook could interrupt a
+# running shared OpenCode service and its active sessions.
+- name: Set OpenChamber service bind settings
+  ansible.builtin.set_fact:
+    openchamber_service_host: "{{ openchamber_host | default('0.0.0.0') }}"
+    openchamber_service_port: "{{ openchamber_port | default(3000) }}"
+    openchamber_network_exposed: >-
+      {{ (openchamber_host | default('0.0.0.0')) not in
+         ['127.0.0.1', 'localhost', '::1', '[::1]'] }}
+  when: has_systemd_user | bool
+
+- name: Ensure systemd user unit directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_facts['user_dir'] }}/.config/systemd/user"
+    state: directory
+    mode: "0700"
+  when: has_systemd_user | bool
+
+- name: Check systemd user linger state
+  ansible.builtin.command:
+    argv:
+      - loginctl
+      - show-user
+      - "{{ ansible_facts['user_id'] }}"
+      - --property=Linger
+      - --value
+  register: systemd_linger_check
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when: has_systemd_user | bool
+
+- name: Enable systemd user linger so boot services start without a login
+  ansible.builtin.command:
+    argv:
+      - loginctl
+      - enable-linger
+      - "{{ ansible_facts['user_id'] }}"
+  register: systemd_linger_enable
+  failed_when: false
+  changed_when: systemd_linger_enable.rc == 0
+  when:
+    - has_systemd_user | bool
+    - systemd_linger_check.rc == 0
+    - systemd_linger_check.stdout | trim != 'yes'
+
+- name: Assert systemd user linger is enabled
+  ansible.builtin.assert:
+    that:
+      - systemd_linger_check.rc == 0
+      - (systemd_linger_check.stdout | trim == 'yes') or
+        (systemd_linger_enable.rc | default(1) == 0)
+    fail_msg: >-
+      systemd user linger is not enabled. Run
+      `loginctl enable-linger {{ ansible_facts['user_id'] }}` manually, then
+      rerun the playbook so OpenCode and OpenChamber can start at boot.
+  when:
+    - has_systemd_user | bool
+    - not ansible_check_mode
+
+- name: Check OpenChamber startup environment file
+  ansible.builtin.stat:
+    path: "{{ ansible_facts['user_dir'] }}/.config/openchamber/startup.env"
+  register: openchamber_startup_env_stat
+  when:
+    - has_systemd_user | bool
+    - openchamber_network_exposed | bool
+
+- name: Check OpenChamber LAN authentication is configured
+  ansible.builtin.command:
+    argv:
+      - /bin/grep
+      - -Eq
+      - "^(OPENCHAMBER_UI_PASSWORD=(\"[^\"]+\"|'[^']+'|[^'\"[:space:]]+)|OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true)$"
+      - "{{ ansible_facts['user_dir'] }}/.config/openchamber/startup.env"
+  register: openchamber_auth_check
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when:
+    - has_systemd_user | bool
+    - openchamber_network_exposed | bool
+    - openchamber_startup_env_stat.stat.exists
+
+- name: Assert OpenChamber LAN bind has UI authentication configured
+  ansible.builtin.assert:
+    that:
+      - openchamber_startup_env_stat.stat.exists
+      - (openchamber_auth_check.rc | default(1)) == 0
+    fail_msg: >-
+      OpenChamber would bind to {{ openchamber_service_host }} without UI
+      authentication. Add OPENCHAMBER_UI_PASSWORD to
+      {{ ansible_facts['user_dir'] }}/.config/openchamber/startup.env (or set
+      OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true), or set openchamber_host to
+      127.0.0.1, then rerun the playbook.
+  when:
+    - has_systemd_user | bool
+    - openchamber_network_exposed | bool
+
+- name: Install OpenCode and OpenChamber boot-update and server systemd user units
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/tasks/install-tools/templates/{{ item }}.service.j2"
+    dest: "{{ ansible_facts['user_dir'] }}/.config/systemd/user/{{ item }}.service"
+    mode: "0600"
+  loop:
+    - opencode-update
+    - opencode
+    - openchamber-update
+    - openchamber
+  register: ai_service_systemd_units
+  when: has_systemd_user | bool
+
+- name: Reload systemd user manager after AI service unit changes
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  when:
+    - has_systemd_user | bool
+    - ai_service_systemd_units is changed
+
+- name: Enable OpenCode and OpenChamber at user startup
+  ansible.builtin.systemd_service:
+    scope: user
+    name: "{{ item }}"
+    enabled: true
+  loop:
+    - opencode.service
+    - openchamber.service
+  when:
+    - has_systemd_user | bool
+    - not ansible_check_mode

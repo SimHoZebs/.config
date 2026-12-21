@@ -1,0 +1,53 @@
+---
+# OpenChamber is the web UI for the shared OpenCode server. Install it in the
+# same pnpm global layout as OpenCode so boot updates and the service unit use
+# one managed installation.
+- name: Check pnpm-managed OpenChamber CLI
+  ansible.builtin.command:
+    argv:
+      - "{{ pnpm_global_bin }}/openchamber"
+      - --version
+  register: openchamber_pnpm_check
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: Install OpenChamber web UI globally via pnpm
+  ansible.builtin.command:
+    argv:
+      - "{{ pnpm_executable }}"
+      - add
+      - --global
+      - --allow-build=msgpackr-extract
+      - --allow-build=node-pty
+      - "@openchamber/web@latest"
+  environment:
+    PNPM_HOME: "{{ pnpm_home }}"
+    PATH: "{{ pnpm_service_path }}"
+  when:
+    - openchamber_pnpm_check.rc != 0
+    - pnpm_executable | length > 0
+
+- name: Verify installed OpenChamber CLI
+  ansible.builtin.command:
+    argv:
+      - "{{ pnpm_global_bin }}/openchamber"
+      - --version
+  register: openchamber_install_check
+  failed_when: false
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - openchamber_pnpm_check.rc != 0
+    - pnpm_executable | length > 0
+
+- name: Assert installed OpenChamber CLI runs
+  ansible.builtin.assert:
+    that:
+      - openchamber_install_check.rc == 0
+      - openchamber_install_check.stdout | trim is match('^\d+\.\d+\.\d+')
+    fail_msg: "OpenChamber installation did not produce a working CLI in {{ pnpm_global_bin }}."
+  when:
+    - not ansible_check_mode
+    - openchamber_pnpm_check.rc != 0
+    - pnpm_executable | length > 0

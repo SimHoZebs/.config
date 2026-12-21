@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenCode shared server
+Wants=opencode-update.service
+After=opencode-update.service
+
+[Service]
+Type=simple
+Environment=HOME={{ ansible_facts['user_dir'] }}
+Environment=PNPM_HOME={{ pnpm_home }}
+Environment=PATH={{ pnpm_service_path }}
+WorkingDirectory={{ ansible_facts['user_dir'] }}
+ExecStart="{{ pnpm_global_bin }}/opencode" serve --service
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

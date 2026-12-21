@@ -13,3 +13,11 @@
 
 - name: Install OpenCode V2 CLI
   import_tasks: opencode.yml
+
+# OpenChamber shares the pnpm global layout with OpenCode. Boot units update
+# each package to latest before starting the corresponding server.
+- name: Install OpenChamber web UI
+  import_tasks: openchamber.yml
+
+- name: Configure OpenCode and OpenChamber boot services
+  import_tasks: systemd-user-services.yml

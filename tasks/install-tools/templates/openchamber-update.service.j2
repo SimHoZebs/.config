@@ -1,0 +1,12 @@
+[Unit]
+Description=Update OpenChamber web UI to the latest release
+Wants=opencode-update.service
+After=opencode-update.service
+
+[Service]
+Type=oneshot
+Environment=HOME={{ ansible_facts['user_dir'] }}
+Environment=PNPM_HOME={{ pnpm_home }}
+Environment=PATH={{ pnpm_service_path }}
+ExecStart=/bin/sh -c 'for attempt in 1 2 3 4 5; do "{{ pnpm_executable }}" add --global --allow-build=msgpackr-extract --allow-build=node-pty @openchamber/web@latest && exit 0; sleep 15; done; exit 1'
+TimeoutStartSec=300

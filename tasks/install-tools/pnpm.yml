@@ -98,6 +98,21 @@
           else (pnpm_bin_check.stdout | trim)) }}
   when: pnpm_executable | length > 0
 
+- name: Build systemd user service PATH
+  ansible.builtin.set_fact:
+    pnpm_service_path: >-
+      {{ ([
+            pnpm_global_bin,
+            ((pnpm_executable | dirname) if pnpm_executable | length > 0 else pnpm_home),
+            ansible_facts['user_dir'] + '/.local/bin',
+            '/home/linuxbrew/.linuxbrew/bin',
+            '/home/linuxbrew/.linuxbrew/sbin',
+            '/opt/homebrew/bin',
+            '/usr/local/bin',
+            '/usr/bin',
+            '/bin'
+          ] | unique | join(':')) }}
+
 - name: Add pnpm global binaries to PATH in .bashrc
   ansible.builtin.lineinfile:
     path: ~/.config/.bashrc

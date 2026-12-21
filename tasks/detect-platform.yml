@@ -35,3 +35,7 @@
     is_arm: "{{ ansible_facts['architecture'] in ['aarch64', 'armv7l', 'armv6l'] }}"
     is_macos: "{{ ansible_facts['os_family'] == 'Darwin' }}"
     needs_brew: "{{ ansible_facts['os_family'] != 'Darwin' }}"
+
+- name: Detect systemd user service manager
+  ansible.builtin.set_fact:
+    has_systemd_user: "{{ ansible_facts['service_mgr'] | default('') == 'systemd' }}"
