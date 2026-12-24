@@ -61,12 +61,10 @@ type PluginContext = {
 }
 
 export const SUBAGENT_MODEL_PREFERENCES: readonly ModelPreference[] = [
+  { providerID: "opencode", id: "deepseek-v4.1-flash-free", variant: "max" },
   { providerID: "opencode", id: "muse-ember-1.1-free" },
   { providerID: "opencode", id: "tidepool-alpha-free" },
-  { providerID: "opencode", id: "seaglass-alpha-free" },
-  { providerID: "opencode", id: "tinsel-alpha-free" },
-  { providerID: "opencode", id: "deepseek-v4.1-flash-free", variant: "max" },
-  { providerID: "opencode-go", id: "muse-spark-1.3-contributor", variant: "xhigh" },
+  { providerID: "opencode-go", id: "muse-ember-1.1" },
 ]
 
 export function formatModelPreference(preference: ModelPreference) {

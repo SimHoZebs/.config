@@ -12,6 +12,11 @@ Verify state with read-only tools before you ask the user or claim a result.
 
 Work with other agents instead of routing around them through the user. Resolve mechanical conflicts yourself: merge and re-verify, restore foreign state byte-identical, and escalate only genuine product decisions.
 
+# GitHub Actions: Watch, Don't Poll
+
+- Wait on a run with `gh run watch <run-id> --exit-status --interval 60` in a background shell.
+- For PR checks, `gh event listen` on the check-suite status event waits without polling at all. General rule: prefer an event/push wait over short-interval polling for any external status.
+
 # Explain Options With Weight Before You Ask
 
 Do not call `question` until text before it states all of these in the same turn:
@@ -47,9 +52,9 @@ Good:
 - Lead with the answer. Keep only context that changes decision or action.
 - Define a new term at first use.
 
-# Commits
+# Commits / Pull requests
 
-One semantic chunk is the complete set of changes intended to go together. Keep each semantic chunk in one commit.
+One semantic chunk is the complete set of changes intended to go together. Keep each semantic chunk in one commit and pull request.
 
 - Group changes by purpose, not by file or timing.
 - Keep a feature and fixes found during its development or review in the same commit.

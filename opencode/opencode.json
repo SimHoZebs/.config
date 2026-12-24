@@ -1,5 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "-opencode.provider.openai-context-caps"
+  ],
   "permissions": [
     {
       "action": "*",
@@ -16,13 +19,31 @@
           "effect": "deny"
         }
       ]
-    },
-    "title": {
-      "model": "opencode-go/crouton-alpha-free"
     }
   },
   "experimental": {
-    "subagent_depth": 3
+    "subagent_depth": 3,
+    "mcp_skills": true
+  },
+  "providers": {
+    "claude-agent": {
+      "models": {
+        "opus-2": {
+          "modelID": "opus",
+          "name": "Claude Opus (Account 2)",
+          "settings": {
+            "configDir": "~/.claude-2"
+          }
+        },
+        "sonnet-2": {
+          "modelID": "sonnet",
+          "name": "Claude Sonnet (Account 2)",
+          "settings": {
+            "configDir": "~/.claude-2"
+          }
+        }
+      }
+    }
   },
   "mcp": {
     "servers": {
@@ -49,6 +70,18 @@
           "GRAFANA_SERVICE_ACCOUNT_TOKEN": "{file:./grafana-key}"
         },
         "disabled": false
+      },
+      "browse": {
+        "type": "local",
+        "command": [
+          "/home/simho/.local/bin/browse",
+          "mcp"
+        ],
+        "cwd": "/home/simho",
+        "pool": true,
+        "environment": {
+          "OPENCODE_BROWSER_RUNTIME": "auto-update"
+        }
       }
     }
   }

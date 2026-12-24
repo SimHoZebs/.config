@@ -1,7 +1,7 @@
 ---
 description: Reviews a local change for correctness, architectural fit, reuse, and evidence-backed scope risks.
 mode: subagent
-steps: 40
+steps: 100
 color: "#ff6b6b"
 ---
 
