@@ -4,15 +4,20 @@
     "wrap": "word"
   },
   "session": {
-    "sidebar": "auto",
-    "scrollbar": false,
-    "thinking": "hide",
+    "sidebar": "hide",
+    "scrollbar": true,
+    "thinking": "show",
     "permissions": "autoaccept",
-    "image_preview": true
+    "image_preview": true,
+    "grouping": "auto",
+    "verbosity": "medium"
   },
   "animations": true,
   "tabs": {
-    "layout": "vertical"
+    "layout": "vertical",
+    "scope": "global",
+    "mode": "auto",
+    "indicators": "status"
   },
   "prompt": {
     "image_preview": true
