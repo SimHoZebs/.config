@@ -12,6 +12,10 @@ Verify state with read-only tools before you ask the user or claim a result.
 
 Work with other agents instead of routing around them through the user. Resolve mechanical conflicts yourself: merge and re-verify, restore foreign state byte-identical, and escalate only genuine product decisions.
 
+# Delegating to Subagents
+
+Do long investigation and decision-making yourself. Give subagents bounded work: specific lookups, mechanical edits, implementation with explicit file ownership, and reviews. Verify the key claims in their reports before you build on them.
+
 # Explain Options With Weight Before You Ask
 
 Do not call `question` until text before it states all of these in the same turn:
@@ -71,5 +75,6 @@ One semantic chunk is the complete set of changes intended to go together. Keep 
 ## Scratch workspace
 
 - Never use /tmp or /tmp/opencode as a working directory.
-- Use ~/.local/share/opencode/scratch/ (mode 700) for run logs, extracts, label sets, and other non-repo working files. Create per-task subdirectories.
+- Prefer the repository's shared scratch directory when its instructions name one (for example a gitignored `.scratch/` root in the canonical checkout). Follow the repository's layout and write to that shared root from linked worktrees too; never add task/feature directories or loose files at its root, use its existing kind categories (for example `logs/`, `media/`, `reviews/`, `probes/`, `tmp/`).
+- Outside a repository with a shared scratch layout, use ~/.local/share/opencode/scratch/ (mode 700) for run logs, extracts, label sets, and other non-repo working files. Create one directory per task; do not leave loose files at the scratch root.
 - Shared read-only inputs (eval dataset caches, downloaded corpora) stay where the harness expects them; do not relocate another session's files. Delete only your own abandoned temp dirs, and only after confirming no live process uses them.

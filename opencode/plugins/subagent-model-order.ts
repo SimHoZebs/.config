@@ -22,6 +22,7 @@ type ModelInfo = {
 }
 
 type ToolExecuteBeforeEvent = {
+  sessionID?: string
   tool: string
   input: {
     sessionID?: string
@@ -32,7 +33,7 @@ type ToolExecuteBeforeEvent = {
 
 type RetryHookEvent = {
   readonly model: { providerID: string; id: string }
-  readonly error?: { type?: unknown; message?: unknown; status?: unknown }
+  readonly error?: { type?: unknown; message?: unknown; status?: unknown; retryAfterMs?: unknown }
   readonly decision?: { delay?: unknown }
 }
 
@@ -41,6 +42,7 @@ type Registration = {
 }
 
 type SessionDomain = {
+  get?(input: { sessionID: string }): Promise<{ parentID?: string; model?: ModelRef } | undefined>
   hook?(
     name: "retry",
     callback: (event: RetryHookEvent) => void | Promise<void>,
@@ -61,13 +63,22 @@ type PluginContext = {
 }
 
 export const SUBAGENT_MODEL_PREFERENCES: readonly ModelPreference[] = [
-  { providerID: "opencode", id: "muse-ember-1.1-free" },
+  { providerID: "opencode", id: "deepseek-v4.1-flash-free", variant: "max" },
+  { providerID: "opencode-go", id: "deepseek-v4.1-flash", variant: "max" },
   { providerID: "opencode", id: "tidepool-alpha-free" },
   { providerID: "opencode", id: "seaglass-alpha-free" },
-  { providerID: "opencode", id: "tinsel-alpha-free" },
-  { providerID: "opencode", id: "deepseek-v4.1-flash-free", variant: "max" },
   { providerID: "opencode-go", id: "muse-spark-1.3-contributor", variant: "xhigh" },
 ]
+
+export async function mainAgentModel(session: Pick<SessionDomain, "get"> | undefined, sessionID?: string) {
+  const seen = new Set<string>()
+  while (sessionID && session?.get && !seen.has(sessionID)) {
+    seen.add(sessionID)
+    const current = await session.get({ sessionID }).catch(() => undefined)
+    if (!current?.parentID) return current?.model
+    sessionID = current.parentID
+  }
+}
 
 export function formatModelPreference(preference: ModelPreference) {
   const model = `${preference.providerID}/${preference.id}`
@@ -118,7 +129,7 @@ export function isUsableModel(model: ModelInfo | undefined, preference: ModelPre
   return !preference.variant || (model.variants ?? []).some((variant) => variant.id === preference.variant)
 }
 
-export function selectSubagentModel(models: readonly ModelInfo[]): ModelRef {
+export function selectSubagentModel(models: readonly ModelInfo[]): ModelRef | undefined {
   for (const preference of SUBAGENT_MODEL_PREFERENCES) {
     const model = models.find((candidate) => candidate.providerID === preference.providerID && candidate.id === preference.id)
     if (!isUsableModel(model, preference)) continue
@@ -130,8 +141,7 @@ export function selectSubagentModel(models: readonly ModelInfo[]): ModelRef {
     }
   }
 
-  const unavailable = SUBAGENT_MODEL_PREFERENCES.map(formatModelPreference).join(", ")
-  throw new Error(`No usable model is available for new subagents. Unavailable preferences: ${unavailable}`)
+  return undefined
 }
 
 export function isNewSubagentLaunch(tool: string, input: { sessionID?: unknown }) {
@@ -141,15 +151,16 @@ export function isNewSubagentLaunch(tool: string, input: { sessionID?: unknown }
 function isRateLimitError(error: RetryHookEvent["error"]) {
   const text = [error?.type, error?.message].filter((value): value is string => typeof value === "string").join(" ")
   if (typeof error?.status === "number" && error.status === 429) return true
-  return /rate.?limit|too.?many.?requests|quota|throttl|exhaust/i.test(text)
+  return /rate.?limit|usage.?limit|too.?many.?requests|quota|throttl|exhaust|go is active/i.test(text)
 }
 
 async function installPlugin(ctx: PluginContext) {
   await ctx.tool.hook("execute.before", async (event) => {
     if (!isNewSubagentLaunch(event.tool, event.input)) return
     if (event.input.model !== undefined) return
-    const { data: models } = await ctx.model.list()
-    event.input.model = formatModelPreference(selectSubagentModel(models))
+    const { data: models } = await ctx.model.list().catch(() => ({ data: [] }))
+    const model = selectSubagentModel(models) ?? await mainAgentModel(ctx.session, event.sessionID)
+    if (model) event.input.model = formatModelPreference(model)
   })
 
   let registration: Registration | undefined
@@ -160,8 +171,10 @@ async function installPlugin(ctx: PluginContext) {
           const model = event?.model
           if (typeof model?.providerID !== "string" || typeof model?.id !== "string") return
           if (!isRateLimitError(event.error)) return
-          const delay = event.decision?.delay
-          markModelRateLimited(model.providerID, model.id, typeof delay === "number" ? delay : undefined)
+          const waits = [event.error?.retryAfterMs, event.decision?.delay].filter(
+            (value): value is number => typeof value === "number" && Number.isFinite(value),
+          )
+          markModelRateLimited(model.providerID, model.id, waits.length ? Math.max(...waits) : undefined)
         })) ?? undefined
     } catch {}
   }

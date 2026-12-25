@@ -21,6 +21,9 @@
       "model": "opencode-go/crouton-alpha-free"
     }
   },
+  "compaction": {
+    "buffer": "10%"
+  },
   "experimental": {
     "subagent_depth": 3
   },

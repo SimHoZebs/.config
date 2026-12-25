@@ -13,6 +13,7 @@ import SubagentModelOrder, {
 
 type CatalogModel = NonNullable<Parameters<typeof isUsableModel>[0]>
 type BeforeHook = (event: {
+  sessionID?: string
   tool: string
   input: { sessionID?: string; model?: string;[key: string]: unknown }
 }) => Promise<void> | void
@@ -41,7 +42,7 @@ function modelRef(preference: ModelPreference): ModelRef {
 
 type RetryHookEvent = {
   model: { providerID: string; id: string }
-  error: { type?: string; message?: string; status?: number }
+  error: { type?: string; message?: string; status?: number; retryAfterMs?: number }
   decision?: { retry?: boolean; delay?: unknown }
 }
 
@@ -67,6 +68,9 @@ async function setupHook(initialModels: CatalogModel[]) {
       },
     },
     session: {
+      get: async ({ sessionID }) => sessionID === "nested"
+        ? { parentID: "root" }
+        : { model: { providerID: "openai", id: "main", variant: "high" } },
       hook: async (name, callback) => {
         expect(name).toBe("retry")
         retryHandler = callback as RetryHookHandler
@@ -133,12 +137,8 @@ describe("subagent model selection", () => {
     expect(isUsableModel(catalogModel(preference, { variants: [{ id: preference.variant! }] }), preference)).toBe(true)
   })
 
-  test("throws with every unavailable preference when no model can be selected", () => {
-    const unavailable = SUBAGENT_MODEL_PREFERENCES.map(formatModelPreference).join(", ")
-
-    expect(() => selectSubagentModel([])).toThrow(
-      `No usable model is available for new subagents. Unavailable preferences: ${unavailable}`,
-    )
+  test("returns no preference for an empty catalog", () => {
+    expect(selectSubagentModel([])).toBeUndefined()
   })
 
   test("preserves an explicit model byte-for-byte without reading the catalog", async () => {
@@ -195,13 +195,13 @@ describe("subagent model selection", () => {
     expect([existing, otherTool]).toEqual(snapshot)
   })
 
-  test("aborts a missing-model launch when no preference is usable", async () => {
+  test("inherits the root model and effort on a nested launch with no usable preference", async () => {
     const plugin = await setupHook([])
-    const event: Parameters<BeforeHook>[0] = { tool: "subagent", input: { prompt: "Investigate" } }
+    const event: Parameters<BeforeHook>[0] = { sessionID: "nested", tool: "subagent", input: { prompt: "Investigate" } }
 
-    await expect(plugin.run(event)).rejects.toThrow("Unavailable preferences:")
+    await plugin.run(event)
     expect(plugin.listCalls()).toBe(1)
-    expect(event.input).toEqual({ prompt: "Investigate" })
+    expect(event.input).toEqual({ prompt: "Investigate", model: "openai/main#high" })
   })
 
   test("passes an explicit model through with an empty catalog", async () => {
@@ -269,6 +269,24 @@ describe("subagent model selection", () => {
       model: { providerID: first.providerID, id: first.id },
       error: { type: "provider.rate-limit", status: 429 },
       decision: { retry: true, delay: 120_000 },
+    })
+
+    expect(isModelRateLimited(first.providerID, first.id, Date.now() + 61_000)).toBe(true)
+  })
+
+  test("uses provider retryAfterMs to extend the cooldown", async () => {
+    const first = SUBAGENT_MODEL_PREFERENCES[0]
+    const plugin = await setupHook([catalogModel(first)])
+
+    await plugin.emitRetry({
+      model: { providerID: first.providerID, id: first.id },
+      error: {
+        type: "provider.go-active",
+        message: "OpenCode Go is active.",
+        status: 429,
+        retryAfterMs: 3_600_000,
+      },
+      decision: { retry: false },
     })
 
     expect(isModelRateLimited(first.providerID, first.id, Date.now() + 61_000)).toBe(true)

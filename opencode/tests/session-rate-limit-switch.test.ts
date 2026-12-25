@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import SessionRateLimitSwitch, { isFallbackError, selectAlternativeModel } from "../plugins/session-rate-limit-switch"
+import SessionRateLimitSwitch, { isFallbackError, isUsageLimitError, selectAlternativeModel } from "../plugins/session-rate-limit-switch"
 import { SUBAGENT_MODEL_PREFERENCES, clearRateLimitRegistry, isModelRateLimited } from "../plugins/subagent-model-order"
 
 const preferences = SUBAGENT_MODEL_PREFERENCES
@@ -18,7 +18,7 @@ type RetryEvent = {
   decision?: { retry?: boolean; delay?: unknown }
 }
 
-async function setupPlugin(options: { main?: boolean; failSwitches?: number; catalog?: typeof models } = {}) {
+async function setupPlugin(options: { main?: boolean; mainModel?: Model; failSwitches?: number; catalog?: typeof models } = {}) {
   let handler: (event: RetryEvent) => void | Promise<void>
   const switched: Model[] = []
   let listCalls = 0
@@ -29,7 +29,8 @@ async function setupPlugin(options: { main?: boolean; failSwitches?: number; cat
       return { data: options.catalog ?? models }
     } },
     session: {
-      get: async () => options.main ? {} : { parentID: "ses_parent" },
+      get: async ({ sessionID }) => options.main || sessionID === "ses_parent"
+        ? { model: options.mainModel } : { parentID: "ses_parent" },
       hook: async (_name, callback) => {
         handler = callback
         return { dispose: () => { disposed = true } }
@@ -59,6 +60,22 @@ function failure(model: Model = preferences[0], sessionID = "ses_child"): RetryE
 
 describe("ordered subagent fallback", () => {
   beforeEach(clearRateLimitRegistry)
+
+  test("continues after free DeepSeek redirects to Go and Go hits its monthly limit", async () => {
+    const mainModel = { providerID: "openai", id: "gpt-6.3-astra", variant: "low" }
+    const plugin = await setupPlugin({
+      catalog: models.slice(0, 2), mainModel,
+    })
+    await plugin.emit({ ...failure(), error: { type: "provider.go-active" } })
+    const monthly = { ...failure(preferences[1]), error: { type: "provider.go-limit" } }
+    await plugin.emit(monthly)
+    expect(plugin.switched).toEqual([preferences[1], mainModel])
+    expect(monthly.decision).toEqual({ retry: true, delay: 0 })
+    const exhausted = failure(mainModel)
+    await plugin.emit(exhausted)
+    expect(exhausted.decision).toEqual({ retry: false })
+    expect(plugin.switched).toHaveLength(2)
+  })
 
   test("retries a terminal unavailable-model failure immediately after switching", async () => {
     const plugin = await setupPlugin()
@@ -202,10 +219,15 @@ describe("ordered subagent fallback", () => {
     expect(event.decision).toEqual({ retry: false })
   })
 
-  test("selection follows preferences, never arbitrary catalog models or earlier entries", () => {
+  test("selection follows preferences, wrapping to earlier entries when needed", () => {
     expect(selectAlternativeModel([...models].reverse(), preferences[1])).toEqual(preferences[2])
-    expect(selectAlternativeModel(models, preferences.at(-1)!)).toBeUndefined()
+    expect(selectAlternativeModel(models, preferences.at(-1)!)).toEqual(preferences[0])
     expect(selectAlternativeModel([{ ...models[0], id: "gpt-6.2" }], preferences[0])).toBeUndefined()
+  })
+
+  test("selection stops after every preference has been attempted", () => {
+    const attempted = new Set(preferences.map((model) => `${model.providerID}/${model.id}`))
+    expect(selectAlternativeModel(models, preferences.at(-1)!, attempted)).toBeUndefined()
   })
 
   test("selection skips disabled, deprecated, non-chat, tool-incapable, and variant-missing entries", () => {
@@ -218,7 +240,7 @@ describe("ordered subagent fallback", () => {
     }
     const index = preferences.findIndex((model) => model.variant)
     const catalog = models.map((model, i) => i === index ? { ...model, variants: [] } : model)
-    expect(selectAlternativeModel(catalog, preferences[index - 1])).toEqual(preferences[index + 1])
+    expect(selectAlternativeModel(catalog, preferences.at(index - 1)!)).toEqual(preferences[(index + 1) % preferences.length])
   })
 
   test("an explicitly requested model outside the list can fall back to the first preference", () => {
@@ -233,10 +255,42 @@ describe("ordered subagent fallback", () => {
     expect(event.decision).toEqual({ retry: false })
   })
 
+  test("usage-limit and free/Go-active errors switch regardless of retry wait", async () => {
+    for (const error of [
+      { type: "provider.go-active", message: "OpenCode Go is active. Switch to an OpenCode Go model to keep going.", status: 429, retryAfterMs: 60_000 },
+      { type: "provider.free-limit", message: "Free usage limit reached.", status: 429 },
+      { type: "provider.go-limit", message: "OpenCode Go monthly usage limit reached.", status: 429, retryAfterMs: 1_000 },
+    ]) {
+      clearRateLimitRegistry()
+      const plugin = await setupPlugin()
+      const event = failure(preferences[0])
+      event.error = error
+      event.decision = { retry: false }
+      await plugin.emit(event)
+      expect(plugin.switched).toEqual([preferences[1]])
+      expect(event.decision).toEqual({ retry: true, delay: 0 })
+      expect(isModelRateLimited(preferences[0].providerID, preferences[0].id)).toBe(true)
+    }
+  })
+
+  test("a Go usage limit on the last preference wraps to the first usable preference", async () => {
+    const plugin = await setupPlugin()
+    const event = failure(preferences.at(-1)!)
+    event.error = { type: "provider.go-limit", message: "OpenCode Go monthly usage limit reached.", status: 429, retryAfterMs: 1_000 }
+    await plugin.emit(event)
+    expect(plugin.switched).toEqual([preferences[0]])
+    expect(event.decision).toEqual({ retry: true, delay: 0 })
+  })
+
   test("classifies model availability and rate limits narrowly", () => {
     expect(isFallbackError({ status: 429 })).toBe(true)
     expect(isFallbackError({ status: 503 })).toBe(false)
     expect(isFallbackError(failure().error)).toBe(true)
+    expect(isFallbackError({ type: "provider.go-active", message: "OpenCode Go is active." })).toBe(true)
+    expect(isFallbackError({ type: "provider.free-limit", message: "Free usage limit reached." })).toBe(true)
+    expect(isFallbackError({ type: "provider.go-limit", message: "OpenCode Go monthly usage limit reached." })).toBe(true)
+    expect(isUsageLimitError({ type: "provider.go-active" })).toBe(true)
+    expect(isUsageLimitError({ status: 429, message: "Rate limit exceeded." })).toBe(false)
     expect(isFallbackError({ status: 401, message: "Unauthorized" })).toBe(false)
     expect(isFallbackError(undefined)).toBe(false)
   })
