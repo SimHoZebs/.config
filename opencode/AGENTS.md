@@ -21,6 +21,11 @@ Do long investigation and decision-making yourself. Give subagents bounded work:
 - Wait on a run with `gh run watch <run-id> --exit-status --interval 60` in a background shell.
 - For PR checks, `gh event listen` on the check-suite status event waits without polling at all. General rule: prefer an event/push wait over short-interval polling for any external status.
 
+# Reading Files
+
+- For large files or large outputs, do not `cat` whole files at once. Locate lines with OpenCode's `grep` tool (or `rg -n` in a shell), then use the Read tool with `offset` and `limit`, or `sed -n 'A,Bp'` for a line range. Small files can be read normally.
+- Cap every shell search (`| head -50`, `-m 20`, `-l`, `-c`, or `-q`); uncapped shell `grep`/`rg` commands are allowed only when every searched file is an explicitly named or globbed regular file of 10 KB or less.
+
 # Explain Options With Weight Before You Ask
 
 Do not call `question` until text before it states all of these in the same turn:
